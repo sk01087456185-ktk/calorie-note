@@ -356,6 +356,26 @@ async function callGemini(parts) {
   try { return parseJSON(text); } catch { throw new Error('AI 답을 읽지 못했어요. 다시 시도해 주세요.'); }
 }
 
+async function fetchModels() {
+  if (!settings.apiKey) throw new Error('먼저 API 키를 넣어 주세요.');
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': settings.apiKey } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(friendlyError(res.status, data?.error?.message));
+  const names = (data.models || [])
+    .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name))
+    .map((m) => m.name.replace(/^models\//, ''));
+  $('#model-list').innerHTML = names.map((n) => `<option value="${esc(n)}">`).join('');
+  $('#model-names').innerHTML = names.filter((n) => /flash/.test(n)).slice(0, 12).map((n) => `<button class="chip-s" data-model="${esc(n)}">${esc(n)}</button>`).join('');
+  return names;
+}
+
+// 사진 분석에 맞는 flash 모델 고르기: 정식 > 미리보기, 일반 > lite, 버전 높은 순
+function pickModel(names) {
+  const ok = names.filter((n) => /flash/.test(n) && !/(tts|image|live|audio|embed|thinking)/.test(n));
+  const score = (n) => (/latest/.test(n) ? 3 : 0) + (/(preview|exp)/.test(n) ? 0 : 2) + (/lite/.test(n) ? 0 : 1);
+  return ok.sort((a, b) => score(b) - score(a) || b.localeCompare(a, undefined, { numeric: true }))[0];
+}
+
 async function runAnalysis(source, extra = '') {
   let parts;
   if (source.type === 'photo') {
@@ -600,21 +620,14 @@ function bind() {
   });
 
   // 설정
-  $('#set-key').onchange = (e) => { settings.apiKey = e.target.value.trim(); saveSettings(); toast('API 키를 저장했어요'); };
+  $('#set-key').oninput = (e) => { settings.apiKey = e.target.value.trim(); saveSettings(); };
+  $('#set-key').onchange = () => toast('API 키를 저장했어요');
   $('#toggle-key').onclick = () => { const i = $('#set-key'); i.type = i.type === 'password' ? 'text' : 'password'; };
   $('#set-model').onchange = (e) => { settings.model = e.target.value.trim() || DEFAULTS.model; saveSettings(); };
   $('#set-target').onchange = (e) => { settings.target = +e.target.value || DEFAULTS.target; saveSettings(); };
   $('#set-protein').onchange = (e) => { settings.protein = +e.target.value || 0; saveSettings(); };
   $('#btn-models').onclick = (e) => withBusy(e.currentTarget, '불러오는 중…', async () => {
-    if (!settings.apiKey) throw new Error('먼저 API 키를 넣어 주세요.');
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': settings.apiKey } });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(friendlyError(res.status, data?.error?.message));
-    const names = (data.models || [])
-      .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name))
-      .map((m) => m.name.replace(/^models\//, ''));
-    $('#model-list').innerHTML = names.map((n) => `<option value="${esc(n)}">`).join('');
-    $('#model-names').innerHTML = names.filter((n) => /flash/.test(n)).slice(0, 12).map((n) => `<button class="chip-s" data-model="${esc(n)}">${esc(n)}</button>`).join('');
+    const names = await fetchModels();
     toast(`${names.length}개 모델을 찾았어요. flash 모델을 추천해요`);
   });
   $('#model-names').addEventListener('click', (e) => {
@@ -624,10 +637,38 @@ function bind() {
     $('#set-model').value = settings.model;
     toast(`${settings.model} 선택`);
   });
-  $('#btn-test').onclick = (e) => withBusy(e.currentTarget, '확인 중…', async () => {
-    const r = await callGemini([{ text: '{"ok":true} 라고만 JSON으로 답해' }]);
-    toast(r ? '✅ 연결 성공! 사진 분석을 쓸 수 있어요' : '응답이 이상해요', 4000);
-  });
+  $('#btn-test').onclick = async (e) => {
+    const btn = e.currentTarget;
+    const out = $('#test-result');
+    settings.apiKey = $('#set-key').value.trim();
+    saveSettings();
+    const ping = () => callGemini([{ text: '{"ok":true} 라고만 JSON으로 답해' }]);
+    btn.disabled = true;
+    out.className = 'test-result';
+    out.textContent = '확인 중…';
+    try {
+      if (!settings.apiKey) throw new Error('API 키 칸이 비어 있어요. 키를 붙여넣어 주세요.');
+      try {
+        await ping();
+      } catch (err) {
+        // 모델 이름이 바뀌었으면 쓸 수 있는 flash 모델을 찾아서 한 번 더 시도
+        if (!/찾을 수 없어요/.test(err.message)) throw err;
+        out.textContent = '모델을 다시 찾는 중…';
+        const best = pickModel(await fetchModels());
+        if (!best) throw err;
+        settings.model = best; saveSettings();
+        $('#set-model').value = best;
+        await ping();
+      }
+      out.className = 'test-result ok';
+      out.textContent = `✅ 연결 성공! 사진 분석을 쓸 수 있어요 (모델: ${modelName()})`;
+    } catch (err) {
+      out.className = 'test-result bad';
+      out.textContent = `❌ ${err.message || err}`;
+    } finally {
+      btn.disabled = false;
+    }
+  };
   $('#btn-export').onclick = exportData;
   $('#in-import').onchange = (e) => { if (e.target.files[0]) importData(e.target.files[0]); e.target.value = ''; };
   $('#btn-wipe').onclick = async () => {

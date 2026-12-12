@@ -166,6 +166,11 @@
   .btnrow { display: flex; gap: 8px; flex-wrap: wrap; }
   .chip-s { background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px; font-size: 13px; margin: 6px 6px 0 0; }
   .file-btn { display: inline-block; cursor: pointer; }
+  .test-result { margin: 12px 0 0; font-size: 14px; border-radius: 12px; word-break: break-all; }
+  .test-result:empty { display: none; }
+  .test-result.ok, .test-result.bad { padding: 10px 12px; }
+  .test-result.ok { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .test-result.bad { background: var(--warn-soft); color: var(--warn); }
   .file-btn input { display: none; }
 
   /* 탭바 */
@@ -280,6 +285,7 @@
         <button id="btn-test" class="primary">연결 테스트</button>
         <button id="btn-models" class="ghost">모델 목록 불러오기</button>
       </div>
+      <p id="test-result" class="test-result" aria-live="polite"></p>
     </div>
 
     <div class="card">
