@@ -1,5 +1,5 @@
 // 오프라인에서도 앱이 열리도록 파일을 저장해 둔다 (인터넷이 되면 항상 최신 파일 사용)
-const CACHE = 'calorie-note-v2';
+const CACHE = 'calorie-note-v3';
 const ASSETS = ['./', './index.html', './app.js', './foods.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

@@ -99,6 +99,30 @@
   .wb span { font-size: 12px; color: var(--muted); height: 16px; }
   .wb.sel span { color: var(--ink); font-weight: 700; }
 
+  /* 저녁 추천 */
+  #reco { background: linear-gradient(160deg, #233b30, #2f6b4f); color: #f5f3ec; }
+  #reco h3 { color: #fff; }
+  .reco-status { font-size: 15px; margin: 0 0 12px; }
+  .reco-status b { color: #ffd98a; }
+  .reco-status.over b { color: #ffb4a0; }
+  #reco input { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.2); color: #fff; margin-bottom: 10px; }
+  #reco input::placeholder { color: rgba(245,243,236,.6); }
+  #reco input:focus { background: rgba(255,255,255,.18); border-color: #ffd98a; }
+  .reco-btns { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .reco-btns .primary { background: #f5f3ec; color: var(--accent); }
+  .reco-btns .ghost { background: rgba(255,255,255,.14); color: #f5f3ec; }
+  .reco-summary { background: rgba(255,255,255,.1); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 12px 0 10px; }
+  .reco-opt { background: var(--surface); color: var(--ink); border-radius: 14px; padding: 12px; margin-bottom: 8px; }
+  .reco-opt-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .reco-opt-top b { font-size: 16px; }
+  .reco-opt-top .k { font-weight: 700; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .reco-type { display: inline-block; font-size: 11px; font-weight: 600; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 8px; margin-right: 4px; }
+  .reco-why { font-size: 13px; color: var(--muted); margin: 4px 0 6px; }
+  .reco-items { font-size: 13px; color: var(--ink); margin: 0 0 8px; }
+  .reco-macro { font-size: 12px; color: var(--muted); }
+  .reco-opt .ghost { width: 100%; margin-top: 8px; padding: 9px; font-size: 14px; }
+  .reco-tip { font-size: 13px; opacity: .85; margin: 8px 0 0; }
+
   /* 추가 */
   .seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface); padding: 4px; border-radius: 14px; margin-bottom: 14px; box-shadow: 0 1px 0 var(--line); }
   .seg button { padding: 10px 4px; border-radius: 11px; font-weight: 600; color: var(--muted); font-size: 15px; }
@@ -200,6 +224,7 @@
     </div>
     <div class="card" id="summary"></div>
     <div id="meals"></div>
+    <div class="card" id="reco" hidden></div>
     <div class="card" id="week"></div>
   </section>
 

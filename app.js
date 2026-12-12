@@ -177,7 +177,143 @@ async function renderToday() {
         }).join('')}</section>`;
     }).join('');
   }
+  renderReco(entries, t);
   renderWeek();
+}
+
+/* ---------- 저녁 추천 ---------- */
+let recoCache = {};   // 날짜별 추천 결과
+let recoPref = '';    // 먹고 싶은 것 / 있는 재료
+
+// 저녁에 먹으면 좋은 칼로리 범위
+function dinnerPlan(t) {
+  const target = +settings.target || DEFAULTS.target;
+  const left = target - t.kcal;
+  const proteinLeft = Math.max((+settings.protein || 0) - t.p, 0);
+  let aim, state;
+  if (left <= 0) { aim = 300; state = 'over'; }
+  else if (left < 300) { aim = Math.max(left, 200); state = 'tight'; }
+  else if (left > 900) { aim = 800; state = 'plenty'; }
+  else { aim = left; state = 'ok'; }
+  return { target, left, aim: Math.round(aim), proteinLeft: Math.round(proteinLeft), state };
+}
+
+function recoStatusText(plan) {
+  const L = round(Math.abs(plan.left)).toLocaleString();
+  const P = plan.proteinLeft ? ` 단백질은 <b>${plan.proteinLeft}g</b> 더 필요해요.` : '';
+  if (plan.state === 'over') return `목표보다 <b>${L} kcal</b> 넘었어요. 저녁은 굶지 말고 <b>300 kcal 안팎</b>으로 가볍게 먹어요.${P}`;
+  if (plan.state === 'tight') return `<b>${L} kcal</b>만 남았어요. 가볍고 배부른 메뉴가 좋아요.${P}`;
+  if (plan.state === 'plenty') return `아직 <b>${L} kcal</b> 남았어요. 한 번에 몰아 먹지 말고 저녁은 <b>800 kcal 정도</b>로 든든하게 먹어요.${P}`;
+  return `저녁으로 <b>${L} kcal</b> 정도 먹을 수 있어요.${P}`;
+}
+
+// AI 없이 쓰는 기본 저녁 메뉴 (이름, 종류, 이유, [음식 이름, g]...)
+const DINNER_SETS = [
+  ['연두부 달걀흰자 샐러드', '집밥', '칼로리가 아주 낮고 단백질은 챙길 수 있어요', [['연두부', 100], ['샐러드 채소', 150], ['달걀흰자', 99]]],
+  ['그릭요거트 볼', '편의점', '가볍게 먹고 싶을 때 좋아요', [['그릭요거트(무가당)', 150], ['바나나', 50], ['아몬드', 10]]],
+  ['닭가슴살 샐러드', '편의점', '단백질이 많고 지방이 적어요', [['닭가슴살(익힌)', 120], ['샐러드 채소', 150], ['올리브유', 7]]],
+  ['두부 달걀 한 끼', '집밥', '포만감이 좋고 탄수화물이 적어요', [['두부', 150], ['달걀(삶은)', 100], ['나물무침', 70]]],
+  ['고구마 닭가슴살', '집밥', '다이어트 기본 조합이에요', [['고구마(찐)', 150], ['닭가슴살(익힌)', 100], ['방울토마토', 100]]],
+  ['연어 현미밥', '집밥', '좋은 지방과 단백질을 같이 챙겨요', [['연어', 120], ['현미밥', 150], ['브로콜리(데친)', 100]]],
+  ['된장찌개 잡곡밥', '외식·배달', '한식으로 든든하게 먹고 싶을 때 좋아요', [['된장찌개', 300], ['잡곡밥', 150], ['배추김치', 50]]],
+  ['소고기 현미밥 정식', '집밥', '단백질과 철분을 같이 채워요', [['소고기 우둔(익힌)', 120], ['현미밥', 150], ['나물무침', 70], ['배추김치', 50]]],
+];
+
+function offlineReco(plan, t) {
+  const sets = DINNER_SETS.map(([name, type, why, list]) => {
+    const items = list.map(([n, g]) => fromFood(FOODS.find((r) => r[0] === n), g));
+    return { name, type, why, items };
+  });
+  const k = (o) => totals(o.items).kcal;
+  // 목표 칼로리 이하 중 가까운 것, 단백질 많은 것 우선
+  let pick = sets.filter((o) => k(o) <= plan.aim + 50)
+    .sort((a, b) => (Math.abs(plan.aim - k(a)) - totals(a.items).p * 3) - (Math.abs(plan.aim - k(b)) - totals(b.items).p * 3))
+    .slice(0, 3);
+  if (!pick.length) pick = sets.sort((a, b) => k(a) - k(b)).slice(0, 2);
+  const carbHeavy = t.c * 4 > (t.kcal || 1) * 0.6;
+  return {
+    summary: `${carbHeavy ? '오늘은 탄수화물 비중이 높은 편이에요. 저녁은 밥 양을 줄이고 단백질 위주로 골랐어요.' : '남은 칼로리에 맞춰 단백질 위주로 골랐어요.'}`,
+    options: pick,
+    tip: 'AI 추천을 쓰면 먹고 싶은 메뉴나 냉장고 재료에 맞춰 추천받을 수 있어요.',
+    offline: true,
+  };
+}
+
+async function aiReco(plan, entries, t) {
+  const eaten = entries.map((e) => `- ${e.meal}: ${e.title} (${round(totals(e.items).kcal)}kcal)`).join('\n');
+  const prompt = `너는 다이어트 영양 코치야. 사용자가 오늘 먹은 것과 목표를 보고 저녁 메뉴 3가지를 추천해.
+목표: 하루 ${plan.target}kcal, 단백질 ${settings.protein || 0}g
+오늘 먹은 것:
+${eaten}
+지금까지 합계: ${round(t.kcal)}kcal, 탄수화물 ${round(t.c)}g, 단백질 ${round(t.p)}g, 지방 ${round(t.f)}g
+남은 칼로리: ${round(plan.left)}kcal (음수면 이미 초과)
+저녁 권장 칼로리: ${plan.aim}kcal 정도
+${recoPref ? `사용자 요청: ${recoPref}` : ''}
+규칙:
+- 한국에서 쉽게 구하거나 만드는 메뉴로, 집밥·편의점·외식·배달을 섞어서 추천해.
+- 오늘 부족한 영양소(특히 단백질)는 채우고, 많이 먹은 영양소는 줄여.
+- 이미 목표를 넘었으면 가볍고 포만감 있는 메뉴로 추천해. 굶으라고 하지 마.
+- 각 메뉴의 합계가 저녁 권장 칼로리를 크게 넘지 않게 해.
+- 칼로리와 영양값은 식약처 식품영양성분 DB 기준으로 적어.
+아래 JSON 형식으로만 답해:
+{"summary":"오늘 식단 평가와 저녁 방향 한두 문장","options":[{"name":"메뉴 이름","type":"집밥|편의점|외식·배달","why":"추천 이유 한 문장","items":[{"name":"음식","grams":숫자,"kcal":숫자,"carbs":숫자,"protein":숫자,"fat":숫자}]}],"tip":"한 줄 팁"}`;
+  const r = await callGemini([{ text: prompt }]);
+  return {
+    summary: r.summary || '',
+    tip: r.tip || '',
+    options: (r.options || []).slice(0, 3).map((o) => ({
+      name: o.name, type: o.type, why: o.why,
+      items: (o.items || []).map((i) => mkItem(i.name, i.grams, i.kcal, i.carbs, i.protein, i.fat)),
+    })),
+  };
+}
+
+function renderReco(entries, t) {
+  const el = $('#reco');
+  const show = viewDate === today() && entries.length > 0 && !entries.some((e) => e.meal === '저녁');
+  el.hidden = !show;
+  if (!show) return;
+  const plan = dinnerPlan(t);
+  const res = recoCache[viewDate];
+  el.innerHTML = `
+    <h3>🌙 저녁 메뉴 추천</h3>
+    <p class="reco-status ${plan.state === 'over' ? 'over' : ''}">${recoStatusText(plan)}</p>
+    <input id="reco-pref" value="${esc(recoPref)}" placeholder="먹고 싶은 것이나 냉장고 재료 (선택)" autocomplete="off">
+    <div class="reco-btns">
+      <button id="reco-ai" class="primary">${res && !res.offline ? '다시 추천받기' : 'AI로 추천받기'}</button>
+      <button id="reco-quick" class="ghost">빠른 추천</button>
+    </div>
+    ${res ? `
+      ${res.summary ? `<div class="reco-summary">${esc(res.summary)}</div>` : ''}
+      ${res.options.map((o, i) => {
+        const ot = totals(o.items);
+        return `<div class="reco-opt">
+          <div class="reco-opt-top"><b>${esc(o.name)}</b><span class="k">${round(ot.kcal).toLocaleString()} kcal</span></div>
+          <div class="reco-why">${o.type ? `<span class="reco-type">${esc(o.type)}</span>` : ''}${esc(o.why || '')}</div>
+          <div class="reco-items">${o.items.map((it) => `${esc(it.name)} ${round(it.g)}g`).join(' · ')}</div>
+          <div class="reco-macro">탄 ${round(ot.c)}g · 단 ${round(ot.p)}g · 지 ${round(ot.f)}g</div>
+          <button class="ghost" data-reco="${i}">이 메뉴로 저녁 기록하기</button>
+        </div>`;
+      }).join('') || '<p>추천 메뉴를 만들지 못했어요. 다시 시도해 주세요.</p>'}
+      ${res.tip ? `<p class="reco-tip">💡 ${esc(res.tip)}</p>` : ''}` : ''}`;
+}
+
+async function runReco(useAI, btn) {
+  const entries = await dbByDate(viewDate);
+  const t = totals(entries.flatMap((e) => e.items));
+  const plan = dinnerPlan(t);
+  if (!useAI) { recoCache[viewDate] = offlineReco(plan, t); renderToday(); return; }
+  if (!settings.apiKey) { toast('AI 추천은 설정에서 API 키를 넣어야 쓸 수 있어요. 빠른 추천을 보여드릴게요.', 4000); recoCache[viewDate] = offlineReco(plan, t); renderToday(); return; }
+  await withBusy(btn, '메뉴 고르는 중…', async () => {
+    try {
+      recoCache[viewDate] = await aiReco(plan, entries, t);
+    } catch (e) {
+      recoCache[viewDate] = offlineReco(plan, t);
+      throw new Error(`${e.message} 대신 빠른 추천을 보여드려요.`);
+    } finally {
+      renderToday();
+    }
+  });
 }
 
 async function renderWeek() {
@@ -475,6 +611,23 @@ function bind() {
     draft.ai = null; draft.source = null;
     addMode = 'search';
     show('add');
+  });
+  $('#reco').addEventListener('input', (e) => { if (e.target.id === 'reco-pref') recoPref = e.target.value; });
+  $('#reco').addEventListener('click', (e) => {
+    const t = e.target;
+    if (t.closest('#reco-ai')) return runReco(true, t.closest('#reco-ai'));
+    if (t.closest('#reco-quick')) return runReco(false);
+    const pick = t.closest('[data-reco]');
+    if (!pick) return;
+    const opt = recoCache[viewDate]?.options[+pick.dataset.reco];
+    if (!opt) return;
+    draft = newDraft();
+    draft.meal = '저녁';
+    draft.title = opt.name;
+    draft.items = JSON.parse(JSON.stringify(opt.items));
+    addMode = 'search';
+    show('add');
+    toast('실제로 먹은 양에 맞게 고친 뒤 저장해 주세요');
   });
   $('#week').addEventListener('click', (e) => {
     const b = e.target.closest('.wb');
