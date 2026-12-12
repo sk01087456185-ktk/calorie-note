@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6b4f">
+<meta name="description" content="음식 사진과 재료로 칼로리를 계산하는 식단 기록 앱">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>칼로리 노트</title>
+<style>
+  :root {
+    --bg: #f5f3ec; --surface: #fff; --ink: #1d2a24; --muted: #6b746f; --line: #e6e2d6;
+    --accent: #2f6b4f; --accent-ink: #fff; --accent-soft: #e3eee7;
+    --warn: #c2552d; --warn-soft: #f8e6dd;
+    --carb: #d39a2c; --protein: #3b78a8; --fat: #c4554d;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: "Pretendard", "Noto Sans KR", system-ui, -apple-system, sans-serif;
+    font-size: 16px; line-height: 1.45; word-break: keep-all;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  main { max-width: 520px; margin: 0 auto; padding: calc(12px + env(safe-area-inset-top)) 16px 24px; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; }
+  [hidden] { display: none !important; }
+  h1 { font-size: 22px; margin: 6px 0 14px; letter-spacing: -0.02em; }
+  h3 { font-size: 15px; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline; }
+  h3 span, h4 small { font-weight: 400; color: var(--muted); font-size: 13px; }
+  h4 { margin: 0 0 8px; font-size: 14px; }
+  .muted { color: var(--muted); } .center { text-align: center; }
+  .card { background: var(--surface); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 0 var(--line); }
+
+  .primary { background: var(--accent); color: var(--accent-ink); border-radius: 14px; padding: 13px 18px; font-weight: 700; }
+  .primary:disabled { opacity: .45; }
+  .ghost { background: var(--accent-soft); color: var(--accent); border-radius: 14px; padding: 12px 14px; font-weight: 600; }
+  .ghost.small { padding: 8px 12px; font-size: 14px; margin-top: 8px; }
+  .danger { background: var(--warn-soft); color: var(--warn); border-radius: 14px; padding: 12px 14px; font-weight: 600; }
+  .wide { width: 100%; display: block; }
+
+  input[type=text], input[type=password], input[type=number], input[type=date], input:not([type]), select, textarea {
+    width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); background: #fff; }
+  textarea { resize: vertical; }
+  label.field { display: block; margin-bottom: 12px; }
+  label.field > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+
+  /* 날짜 */
+  .datebar { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 12px; }
+  .datebar button.nav { width: 40px; height: 40px; border-radius: 50%; font-size: 20px; color: var(--muted); }
+  .datebar button.nav:disabled { opacity: .25; }
+  #date-label { font-weight: 700; font-size: 17px; padding: 6px 10px; }
+
+  /* 요약 */
+  #summary { text-align: center; }
+  .ring-wrap { position: relative; width: 190px; margin: 4px auto 6px; }
+  .ring { width: 100%; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 11; }
+  .ring-bg { stroke: var(--accent-soft); }
+  .ring-fg { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset .6s ease; }
+  .ring.over .ring-fg { stroke: var(--warn); }
+  .ring-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .ring-text b { font-size: 34px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .ring-text span { font-size: 13px; color: var(--muted); }
+  .left { font-size: 15px; margin-bottom: 14px; }
+  .left b { color: var(--accent); } .left.over b { color: var(--warn); }
+  .macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: left; }
+  .macro-top { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); }
+  .macro-top b { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+  .macro-top small { color: var(--muted); font-weight: 400; }
+  .bar { height: 6px; background: var(--bg); border-radius: 3px; margin-top: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; }
+  .carb .bar i { background: var(--carb); } .protein .bar i { background: var(--protein); } .fat .bar i { background: var(--fat); }
+
+  /* 식사 목록 */
+  .meal { margin-bottom: 14px; }
+  .entry { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--surface); border-radius: 16px; padding: 10px; margin-bottom: 8px; box-shadow: 0 1px 0 var(--line); }
+  .entry img, .entry .noimg { width: 52px; height: 52px; border-radius: 12px; object-fit: cover; flex: none; }
+  .noimg { background: var(--accent-soft); display: grid; place-items: center; font-size: 22px; }
+  .entry-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .entry-body small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .entry-kcal { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+  .entry-kcal small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+  .empty { text-align: center; padding: 26px 0 10px; color: var(--muted); }
+
+  /* 주간 */
+  .week-bars { position: relative; display: flex; gap: 8px; height: 120px; align-items: stretch; padding-top: 6px; }
+  .goal-line { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--muted); opacity: .4; margin-bottom: 20px; }
+  .wb { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; position: relative; }
+  .wb i { display: block; width: 100%; max-width: 28px; background: var(--accent-soft); border-radius: 8px 8px 4px 4px; min-height: 3px; }
+  .wb.over i { background: var(--warn-soft); }
+  .wb.sel i { background: var(--accent); } .wb.sel.over i { background: var(--warn); }
+  .wb span { font-size: 12px; color: var(--muted); height: 16px; }
+  .wb.sel span { color: var(--ink); font-weight: 700; }
+
+  /* 추가 */
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface); padding: 4px; border-radius: 14px; margin-bottom: 14px; box-shadow: 0 1px 0 var(--line); }
+  .seg button { padding: 10px 4px; border-radius: 11px; font-weight: 600; color: var(--muted); font-size: 15px; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .notice { background: var(--warn-soft); color: var(--warn); padding: 12px 14px; border-radius: 14px; margin-bottom: 14px; font-size: 14px; }
+  .notice button { text-decoration: underline; color: inherit; font-weight: 700; padding: 0; }
+  .shoot { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .shoot label { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 16px; padding: 18px 8px; font-weight: 700; cursor: pointer; }
+  .shoot label.cam { background: var(--accent); color: #fff; font-size: 17px; }
+  .shoot label.gal { background: var(--accent-soft); color: var(--accent); }
+  .shoot label .ic { font-size: 28px; }
+  .shoot input { display: none; }
+  #photo-preview img { width: 100%; max-height: 300px; object-fit: cover; border-radius: 14px; margin-bottom: 12px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .hint { font-size: 13px; color: var(--muted); margin: 6px 0 12px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .chip button { padding: 7px 4px 7px 12px; font-size: 14px; }
+  .chip button small { color: var(--muted); }
+  .chip .x { padding: 7px 10px 7px 6px; color: var(--muted); }
+  #favs { margin-bottom: 14px; }
+
+  .food { display: flex; justify-content: space-between; align-items: center; width: 100%; text-align: left; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+  .food span:first-child { display: flex; flex-direction: column; }
+  .food small { color: var(--muted); font-size: 13px; }
+  .food .fk { font-weight: 600; color: var(--accent); white-space: nowrap; }
+  .food.custom b { color: var(--accent); }
+
+  /* 편집기 */
+  #editor { border: 2px solid var(--accent); }
+  .ed-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .ed-thumb { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; }
+  #ed-title { font-weight: 700; font-size: 17px; }
+  .ai-box { background: var(--accent-soft); border-radius: 14px; padding: 12px; margin-bottom: 12px; font-size: 14px; }
+  .ai-box p { margin: 6px 0 0; }
+  .ai-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-weight: 700; }
+  .conf, .cook { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #fff; }
+  .conf.hi { color: var(--accent); } .conf.mid { color: var(--carb); } .conf.lo { color: var(--warn); }
+  .qs { margin-top: 10px; } .qs ul { margin: 4px 0 8px; padding-left: 18px; }
+  .qs textarea { background: #fff; }
+  .items-head, .item { display: grid; grid-template-columns: 1fr 78px 92px 28px; gap: 6px; align-items: center; }
+  .items-head { font-size: 12px; color: var(--muted); padding: 0 2px 4px; }
+  .item { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .item input { padding: 9px 8px; font-size: 15px; }
+  .num { position: relative; display: block; }
+  .num input { padding-right: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+  .num span { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--muted); pointer-events: none; }
+  .it-del { color: var(--muted); font-size: 20px; height: 36px; }
+  .it-note { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -2px; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0; font-size: 13px; }
+  .quick span { color: var(--muted); margin-right: 2px; }
+  .quick button { background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 6px 10px; font-size: 13px; }
+  .ed-total { text-align: center; padding: 12px 0; border-top: 1px solid var(--line); }
+  .ed-total b { font-size: 28px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .ed-total span { display: block; font-size: 13px; color: var(--muted); }
+  .ed-actions { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; }
+
+  /* 설정 */
+  .keyrow { display: flex; gap: 8px; }
+  .keyrow button { flex: none; }
+  .steps { margin: 6px 0 12px; padding-left: 20px; font-size: 14px; }
+  .steps li { margin-bottom: 4px; }
+  .steps a { color: var(--accent); font-weight: 600; }
+  .btnrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip-s { background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px; font-size: 13px; margin: 6px 6px 0 0; }
+  .file-btn { display: inline-block; cursor: pointer; }
+  .file-btn input { display: none; }
+
+  /* 탭바 */
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.96); backdrop-filter: blur(8px); border-top: 1px solid var(--line); display: flex; justify-content: center; padding-bottom: env(safe-area-inset-bottom); z-index: 10; }
+  .tabbar > div { display: grid; grid-template-columns: 1fr 1fr 1fr; width: 100%; max-width: 520px; }
+  .tabbar button { padding: 8px 0 10px; display: flex; flex-direction: column; align-items: center; font-size: 12px; color: var(--muted); gap: 2px; }
+  .tabbar button .ic { font-size: 22px; line-height: 1.2; filter: grayscale(1); opacity: .7; }
+  .tabbar button.on { color: var(--accent); font-weight: 700; }
+  .tabbar button.on .ic { filter: none; opacity: 1; }
+  .tabbar .plus .ic { background: var(--accent); color: #fff; width: 44px; height: 32px; border-radius: 12px; display: grid; place-items: center; filter: none; opacity: 1; font-size: 22px; }
+
+  #toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); background: var(--ink); color: #fff; padding: 11px 16px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: .25s; max-width: calc(100% - 32px); z-index: 20; text-align: center; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: sp .7s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <!-- 오늘 -->
+  <section id="view-today" class="view">
+    <div class="datebar">
+      <button class="nav" id="prev-day" aria-label="이전 날">‹</button>
+      <button id="date-label"></button>
+      <button class="nav" id="next-day" aria-label="다음 날">›</button>
+    </div>
+    <div class="card" id="summary"></div>
+    <div id="meals"></div>
+    <div class="card" id="week"></div>
+  </section>
+
+  <!-- 추가 -->
+  <section id="view-add" class="view" hidden>
+    <h1>식사 기록</h1>
+    <div class="seg" role="tablist">
+      <button data-mode="photo">📷 사진</button>
+      <button data-mode="recipe">📝 재료·조리</button>
+      <button data-mode="search">🔍 직접 검색</button>
+    </div>
+
+    <div id="no-key" class="notice">AI 분석을 쓰려면 Gemini API 키가 필요해요. <button data-go="settings">설정에서 넣기 →</button></div>
+    <div id="favs"></div>
+
+    <div class="mode card" data-mode="photo">
+      <div class="shoot">
+        <label class="cam"><span class="ic">📷</span>사진 찍기<input id="in-camera" type="file" accept="image/*" capture="environment"></label>
+        <label class="gal"><span class="ic">🖼</span>앨범<input id="in-gallery" type="file" accept="image/*"></label>
+      </div>
+      <div id="photo-preview" hidden></div>
+      <label class="field"><span>알고 있는 정보 (선택)</span>
+        <textarea id="photo-memo" rows="2" placeholder="예) 현미밥 반 공기, 기름 안 쓰고 에어프라이어"></textarea>
+      </label>
+      <button id="btn-analyze" class="primary wide" disabled>AI로 칼로리 분석</button>
+      <p class="hint">사진만으로는 기름·소스 양을 알기 어려워요. 정보를 적어 주면 더 정확해져요.</p>
+    </div>
+
+    <div class="mode card" data-mode="recipe" hidden>
+      <label class="field"><span>재료와 조리과정</span>
+        <textarea id="recipe-text" rows="6" placeholder="예)&#10;닭가슴살 200g, 양파 반 개, 파프리카 1개&#10;올리브유 1큰술에 볶고 간장 1큰술, 올리고당 1작은술"></textarea>
+      </label>
+      <div class="row2">
+        <label class="field"><span>전체 분량 (인분)</span><input id="recipe-total" type="number" inputmode="decimal" min="0.5" step="0.5" value="1"></label>
+        <label class="field"><span>내가 먹은 양 (인분)</span><input id="recipe-ate" type="number" inputmode="decimal" min="0.5" step="0.5" value="1"></label>
+      </div>
+      <button id="btn-recipe" class="primary wide">AI로 칼로리 계산</button>
+    </div>
+
+    <div class="mode card" data-mode="search" hidden>
+      <input id="food-q" placeholder="음식 이름 검색 (예: 닭가슴살, 현미밥)" autocomplete="off">
+      <div id="food-results"></div>
+      <p class="hint">AI 없이도 쓸 수 있어요. 값은 100g 기준 근사치예요.</p>
+    </div>
+
+    <div id="editor" class="card" hidden></div>
+  </section>
+
+  <!-- 설정 -->
+  <section id="view-settings" class="view" hidden>
+    <h1>설정</h1>
+
+    <div class="card" id="install-box" hidden>
+      <h3>📲 앱으로 설치</h3>
+      <p class="muted" style="margin:0 0 10px">홈 화면에 아이콘을 추가하면 앱처럼 쓸 수 있어요.</p>
+      <button id="btn-install" class="primary wide">홈 화면에 설치</button>
+    </div>
+
+    <div class="card">
+      <h3>목표</h3>
+      <div class="row2">
+        <label class="field"><span>하루 목표 칼로리</span><input id="set-target" type="number" inputmode="numeric" min="800" step="50"></label>
+        <label class="field"><span>하루 단백질 목표 (g)</span><input id="set-protein" type="number" inputmode="numeric" min="0" step="5"></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>AI 연결 (Google Gemini, 무료)</h3>
+      <ol class="steps">
+        <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>에 구글 계정으로 로그인</li>
+        <li><b>Create API key</b>를 눌러 키 만들기</li>
+        <li>만든 키를 복사해서 아래에 붙여넣기</li>
+      </ol>
+      <label class="field"><span>API 키 (이 폰에만 저장돼요)</span>
+        <div class="keyrow"><input id="set-key" type="password" autocomplete="off" placeholder="AIza…"><button id="toggle-key" class="ghost" aria-label="키 보기">👁</button></div>
+      </label>
+      <label class="field"><span>모델</span>
+        <input id="set-model" list="model-list" autocomplete="off">
+        <datalist id="model-list"></datalist>
+        <div id="model-names"></div>
+      </label>
+      <div class="btnrow">
+        <button id="btn-test" class="primary">연결 테스트</button>
+        <button id="btn-models" class="ghost">모델 목록 불러오기</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>백업</h3>
+      <p class="muted" style="margin:0 0 10px;font-size:14px">기록은 이 폰 안에만 저장돼요. 가끔 백업해 두세요.</p>
+      <div class="btnrow">
+        <button id="btn-export" class="ghost">백업 파일 저장</button>
+        <label class="ghost file-btn">백업 불러오기<input id="in-import" type="file" accept="application/json,.json"></label>
+        <button id="btn-wipe" class="danger">모든 기록 지우기</button>
+      </div>
+    </div>
+    <p class="muted center" style="font-size:12px">칼로리는 추정값이에요. 식단 관리 참고용으로 써 주세요.</p>
+  </section>
+</main>
+
+<nav class="tabbar"><div>
+  <button data-view="today" class="on"><span class="ic">📅</span>오늘</button>
+  <button data-view="add" class="plus"><span class="ic">＋</span>기록</button>
+  <button data-view="settings"><span class="ic">⚙️</span>설정</button>
+</div></nav>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="foods.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
