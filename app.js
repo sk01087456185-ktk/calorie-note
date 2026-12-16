@@ -1,4 +1,5 @@
 'use strict';
+const APP_VERSION = '5';
 
 /* ---------- 작은 도구들 ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -364,11 +365,28 @@ async function autoFav(d) {
   }
 }
 
+// 자동 저장이 생기기 전에 직접 입력했던 기록을 한 번만 즐겨찾기로 옮김 (사진 기록 제외)
+async function backfillFavs() {
+  const FLAG = 'calorie-note-backfilled';
+  if (localStorage.getItem(FLAG)) return;
+  const titles = new Set((await dbAll('favs')).map((f) => f.title));
+  const entries = (await dbAll('entries')).sort((a, b) => (b.time || 0) - (a.time || 0));
+  for (const e of entries) {
+    const builtIn = e.items.every((i) => FOODS.some((r) => r[0] === i.name));
+    if (e.thumb || builtIn || titles.has(e.title)) continue;
+    titles.add(e.title);
+    await dbPut('favs', { id: 'entry:' + e.id, title: e.title, items: cleanItems(e.items) });
+  }
+  localStorage.setItem(FLAG, '1');
+}
+
 async function renderFavs() {
   const favs = await dbAll('favs');
   const el = $('#favs');
-  if (!favs.length) { el.innerHTML = ''; el.hidden = true; return; }
-  el.hidden = false;
+  if (!favs.length) {
+    el.innerHTML = '<h4>⭐ 즐겨찾기</h4><p class="hint">아직 비어 있어요. 재료를 적고 계산하면 여기에 자동으로 저장돼요.</p>';
+    return;
+  }
   el.innerHTML = `<h4>⭐ 즐겨찾기 <small>눌러서 바로 불러오기</small></h4><div class="chips">${favs.map((f) => `
     <span class="chip"><button data-fav="${esc(f.id)}">${esc(f.title)} <small>${round(totals(f.items).kcal)}</small></button><button class="x" data-unfav="${esc(f.id)}" aria-label="삭제">×</button></span>`).join('')}</div>`;
 }
@@ -871,5 +889,17 @@ function bind() {
 /* ---------- 시작 ---------- */
 bind();
 show('today');
+$('#app-version').textContent = '버전 ' + APP_VERSION;
+backfillFavs().then(renderFavs).catch(() => {});
 if (navigator.storage?.persist) navigator.storage.persist();
+if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+  // 새 버전이 준비되면 자동으로 새로고침 (작성 중일 때는 건드리지 않음)
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    const typing = ['#recipe-text', '#photo-memo'].some((s) => $(s).value.trim());
+    if (reloaded || draft || typing) return;
+    reloaded = true;
+    location.reload();
+  });
+}
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
