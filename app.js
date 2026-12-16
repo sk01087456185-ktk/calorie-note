@@ -343,13 +343,34 @@ function renderAdd() {
   renderEditor();
 }
 
+// 직접 입력한 것은 자동으로 즐겨찾기에 저장 (같은 입력은 하나로 합침)
+const cleanItems = (items) => items.map((i) => ({ ...i, note: '', custom: undefined }));
+const favId = (d) => (d.source?.type === 'recipe' ? 'recipe:' + d.source.text : uid());
+async function saveFav(d) {
+  const items = cleanItems(d.items);
+  const fav = { id: favId(d), title: d.title || items.map((i) => i.name).join(', '), items };
+  if (d.source?.type === 'recipe') {
+    const { text, total, ate } = d.source;
+    fav.recipe = { text, total, ate };
+  }
+  await dbPut('favs', fav);
+}
+async function autoFav(d) {
+  if (d.source?.type === 'recipe' && d.items.length) await saveFav(d);
+  for (const it of d.items) {
+    if (it.custom && it.name.trim() && it.kcal > 0) {
+      await dbPut('favs', { id: 'food:' + it.name.trim(), title: it.name.trim(), items: cleanItems([it]) });
+    }
+  }
+}
+
 async function renderFavs() {
   const favs = await dbAll('favs');
   const el = $('#favs');
   if (!favs.length) { el.innerHTML = ''; el.hidden = true; return; }
   el.hidden = false;
   el.innerHTML = `<h4>⭐ 즐겨찾기 <small>눌러서 바로 불러오기</small></h4><div class="chips">${favs.map((f) => `
-    <span class="chip"><button data-fav="${f.id}">${esc(f.title)} <small>${round(totals(f.items).kcal)}</small></button><button class="x" data-unfav="${f.id}" aria-label="삭제">×</button></span>`).join('')}</div>`;
+    <span class="chip"><button data-fav="${esc(f.id)}">${esc(f.title)} <small>${round(totals(f.items).kcal)}</small></button><button class="x" data-unfav="${esc(f.id)}" aria-label="삭제">×</button></span>`).join('')}</div>`;
 }
 
 function aiBox(ai) {
@@ -529,7 +550,7 @@ ${source.text}${extra ? `\n추가 정보:\n${extra}` : ''}` }];
   const r = await callGemini(parts);
   const items = (r.items || []).map((i) => mkItem(i.name, i.grams, i.kcal, i.carbs, i.protein, i.fat, i.note));
   if (!draft) draft = newDraft();
-  if (!draft.title || draft.ai) draft.title = r.title || draft.title;
+  if (!draft.title || draft.ai || (source.type === 'recipe' && !extra)) draft.title = r.title || draft.title;
   draft.items = items;
   draft.source = source;
   if (extra) source.memo = [source.memo, extra].filter(Boolean).join('\n');
@@ -659,7 +680,13 @@ function bind() {
     const ate = Math.max(+$('#recipe-ate').value || 1, 0.1);
     if (!draft || draft.id) draft = newDraft();
     draft.thumb = null;
-    withBusy(e.currentTarget, '계산하는 중…', () => runAnalysis({ type: 'recipe', text, total, ate }));
+    withBusy(e.currentTarget, '계산하는 중…', async () => {
+      await runAnalysis({ type: 'recipe', text, total, ate });
+      if (!draft?.items.length) return;
+      await autoFav(draft);
+      renderFavs();
+      toast('즐겨찾기에도 저장했어요');
+    });
   };
 
   // 검색
@@ -675,7 +702,7 @@ function bind() {
       if (!draft.title) draft.title = row[0];
       toast(`${row[0]} 추가됨`);
     } else {
-      draft.items.push(mkItem(c.dataset.custom, 100, 0));
+      draft.items.push({ ...mkItem(c.dataset.custom, 100, 0), custom: true });
       if (!draft.title) draft.title = c.dataset.custom;
       toast('칼로리를 직접 입력해 주세요');
     }
@@ -693,6 +720,11 @@ function bind() {
     draft = newDraft();
     draft.title = fav.title;
     draft.items = JSON.parse(JSON.stringify(fav.items));
+    if (fav.recipe) {
+      $('#recipe-text').value = fav.recipe.text;
+      $('#recipe-total').value = fav.recipe.total;
+      $('#recipe-ate').value = fav.recipe.ate;
+    }
     renderEditor();
     $('#editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
@@ -746,8 +778,7 @@ function bind() {
       show('today');
     } else if (t.id === 'ed-fav') {
       if (!draft.items.length) return toast('음식을 먼저 추가해 주세요');
-      const items = draft.items.map((i) => ({ ...i, note: '' }));
-      await dbPut('favs', { id: uid(), title: draft.title || items.map((i) => i.name).join(', '), items });
+      await saveFav(draft);
       toast('즐겨찾기에 저장했어요');
       renderFavs();
     } else if (t.id === 'ed-save') {
@@ -762,6 +793,7 @@ function bind() {
         time: draft.time || Date.now(),
       };
       await dbPut('entries', entry);
+      await autoFav(draft);
       viewDate = entry.date;
       draft = null; photoForAI = null;
       $('#photo-preview').hidden = true;

@@ -145,6 +145,7 @@
   .chip button small { color: var(--muted); }
   .chip .x { padding: 7px 10px 7px 6px; color: var(--muted); }
   #favs { margin-bottom: 14px; }
+  #favs .chips { max-height: 132px; overflow-y: auto; }
 
   .food { display: flex; justify-content: space-between; align-items: center; width: 100%; text-align: left; padding: 12px 4px; border-bottom: 1px solid var(--line); }
   .food span:first-child { display: flex; flex-direction: column; }
@@ -262,6 +263,7 @@
         <label class="field"><span>내가 먹은 양 (인분)</span><input id="recipe-ate" type="number" inputmode="decimal" min="0.5" step="0.5" value="1"></label>
       </div>
       <button id="btn-recipe" class="primary wide">AI로 칼로리 계산</button>
+      <p class="hint">계산한 재료는 즐겨찾기에 자동으로 저장돼요.</p>
     </div>
 
     <div class="mode card" data-mode="search" hidden>
